@@ -8,6 +8,8 @@ import { AdminDuplicatesPage } from '../features/events/AdminDuplicatesPage';
 import { AdminCommentReportsPage } from '../features/events/AdminCommentReportsPage';
 import { EventDetailPage } from '../features/events/EventDetailPage';
 import { EventSearchPage } from '../features/events/EventSearchPage';
+import { AdminUserDetailPage } from '../features/moderation/AdminUserDetailPage';
+import { AdminUsersPage } from '../features/moderation/AdminUsersPage';
 import { AdminSourcesPage } from '../features/sources/AdminSourcesPage';
 import { SubmitSourcePage } from '../features/sources/SubmitSourcePage';
 import { Layout } from './Layout';
@@ -69,6 +71,22 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth role="admin">
             <AdminCommentReportsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'admin/users',
+        element: (
+          <RequireAuth role="admin">
+            <AdminUsersPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'admin/users/:userId',
+        element: (
+          <RequireAuth role="admin">
+            <AdminUserDetailPage />
           </RequireAuth>
         ),
       },
