@@ -13,6 +13,14 @@ import { currentAcademicYear, gradeFromAdmissionYear } from '../events/events.re
 import { INTEREST_DESCRIPTION_MAX_LENGTH, suggestInterestTopics } from '../events/events.llm.js';
 import { isDepartment, isEventTopic } from '../events/events.types.js';
 import { isRole } from './roles.js';
+import { getDb } from '../../db/index.js';
+import {
+  acknowledgeWarning,
+  getActiveSuspension,
+  listPendingWarnings,
+  type ActiveSuspension,
+  type PendingWarning,
+} from '../moderation/moderation.service.js';
 import { findReservedWord } from './auth.displayName.js';
 import {
   casLoginUrl,
@@ -57,12 +65,20 @@ function verificationDeps(): EmailVerificationDeps {
 }
 
 /** 回傳給本人的會員資料：另附等待驗證的新信箱 */
-/** 本人看到的會員資料：附上等待驗證的信箱（#99）與由入學學年推算的年級（#88） */
-function accountView(user: User): User & { pendingEmail: string | null; grade: number | null } {
+/** 本人看到的會員資料：附上等待驗證的信箱（#99）、由入學學年推算的年級（#88）與處分狀態 */
+function accountView(user: User): User & {
+  pendingEmail: string | null;
+  grade: number | null;
+  suspension: ActiveSuspension | null;
+  warnings: PendingWarning[];
+} {
   return {
     ...user,
     pendingEmail: getPendingEmail(user.id),
     grade: gradeFromAdmissionYear(user.admissionYear),
+    // 管理員的處分：目前有效的停權，與尚未按「我知道了」的警告
+    suspension: getActiveSuspension(getDb(), user.id),
+    warnings: listPendingWarnings(getDb(), user.id),
   };
 }
 
@@ -241,6 +257,18 @@ authRouter.patch('/me', requireAuth, async (req, res) => {
   }
   const user = updateUserProfile(req.user.id, profile);
   res.json({ user: accountView(user) });
+});
+
+// 使用者確認已讀管理員的警告（登入後橫幅的「我知道了」）
+authRouter.post('/me/warnings/:warningId/acknowledge', requireAuth, (req, res) => {
+  if (!req.user) return;
+  const rawId = String(req.params.warningId);
+  const warningId = Number(rawId);
+  if (!/^\d+$/.test(rawId) || !acknowledgeWarning(getDb(), { userId: req.user.id, warningId })) {
+    res.status(404).json({ error: 'not_found', message: '找不到這則警告' });
+    return;
+  }
+  res.json({ user: accountView(req.user) });
 });
 
 // #99 重寄驗證信

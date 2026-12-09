@@ -1,6 +1,7 @@
 import { Router, type Response } from 'express';
 import { getDb } from '../../db/index.js';
 import { requireAuth, requireRole } from '../auth/auth.middleware.js';
+import { requireNotSuspended } from '../moderation/moderation.middleware.js';
 import {
   createEventComment,
   deleteEventComment,
@@ -249,7 +250,7 @@ eventsRouter.get('/:eventId/comments', (req, res) => {
 });
 
 // 發表留言；帶 parentId 時為回覆（回覆「回覆」會掛到同一則頂層留言）
-eventsRouter.post('/:eventId/comments', requireAuth, (req, res) => {
+eventsRouter.post('/:eventId/comments', requireAuth, requireNotSuspended, (req, res) => {
   const event = findPublishedEventOr404(req.params.eventId, res);
   if (!event || !req.user) return;
   const content = readCommentContent(req.body, res);
@@ -277,30 +278,35 @@ eventsRouter.post('/:eventId/comments', requireAuth, (req, res) => {
 });
 
 // #79 留言者編輯自己的留言；有待審檢舉時回 409 under_review（#87）
-eventsRouter.patch('/:eventId/comments/:commentId', requireAuth, (req, res) => {
-  const event = findPublishedEventOr404(req.params.eventId, res);
-  if (!event || !req.user) return;
-  const commentId = parseEventId(req.params.commentId);
-  if (commentId === undefined) return sendCommentNotFound(res);
-  const content = readCommentContent(req.body, res);
-  if (content === undefined) return;
-  const result = updateEventComment(getDb(), {
-    eventId: event.id,
-    commentId,
-    userId: req.user.id,
-    content,
-  });
-  if (result.ok) res.json({ comment: result.comment });
-  else if (result.error === 'forbidden') {
-    res.status(403).json({ error: 'forbidden', message: '只能編輯自己的留言' });
-  } else if (result.error === 'under_review') {
-    // #87 被檢舉的留言在管理員審核完成前不能編輯
-    res.status(409).json({
-      error: 'under_review',
-      message: '這則留言被檢舉、正在等待管理員審核，審核完成前無法編輯',
+eventsRouter.patch(
+  '/:eventId/comments/:commentId',
+  requireAuth,
+  requireNotSuspended,
+  (req, res) => {
+    const event = findPublishedEventOr404(req.params.eventId, res);
+    if (!event || !req.user) return;
+    const commentId = parseEventId(req.params.commentId);
+    if (commentId === undefined) return sendCommentNotFound(res);
+    const content = readCommentContent(req.body, res);
+    if (content === undefined) return;
+    const result = updateEventComment(getDb(), {
+      eventId: event.id,
+      commentId,
+      userId: req.user.id,
+      content,
     });
-  } else sendCommentNotFound(res);
-});
+    if (result.ok) res.json({ comment: result.comment });
+    else if (result.error === 'forbidden') {
+      res.status(403).json({ error: 'forbidden', message: '只能編輯自己的留言' });
+    } else if (result.error === 'under_review') {
+      // #87 被檢舉的留言在管理員審核完成前不能編輯
+      res.status(409).json({
+        error: 'under_review',
+        message: '這則留言被檢舉、正在等待管理員審核，審核完成前無法編輯',
+      });
+    } else sendCommentNotFound(res);
+  },
+);
 
 // #79 刪除留言：留言者可刪除自己的留言，管理員可刪除任何留言（等同隱藏）
 eventsRouter.delete('/:eventId/comments/:commentId', requireAuth, (req, res) => {
@@ -320,64 +326,74 @@ for (const [method, liked] of [
   ['put', true],
   ['delete', false],
 ] as const) {
-  eventsRouter[method]('/:eventId/comments/:commentId/like', requireAuth, (req, res) => {
-    const event = findPublishedEventOr404(req.params.eventId, res);
-    if (!event || !req.user) return;
-    const commentId = parseEventId(req.params.commentId);
-    const result =
-      commentId === undefined
-        ? undefined
-        : setCommentLike(getDb(), { eventId: event.id, commentId, userId: req.user.id, liked });
-    if (result) res.json(result);
-    else sendCommentNotFound(res);
-  });
+  eventsRouter[method](
+    '/:eventId/comments/:commentId/like',
+    requireAuth,
+    requireNotSuspended,
+    (req, res) => {
+      const event = findPublishedEventOr404(req.params.eventId, res);
+      if (!event || !req.user) return;
+      const commentId = parseEventId(req.params.commentId);
+      const result =
+        commentId === undefined
+          ? undefined
+          : setCommentLike(getDb(), { eventId: event.id, commentId, userId: req.user.id, liked });
+      if (result) res.json(result);
+      else sendCommentNotFound(res);
+    },
+  );
 }
 
 // #65 檢舉留言：需登入，不能檢舉自己的留言，同一人對同一則只能檢舉一次
-eventsRouter.post('/:eventId/comments/:commentId/reports', requireAuth, (req, res) => {
-  const event = findPublishedEventOr404(req.params.eventId, res);
-  if (!event || !req.user) return;
-  const commentId = parseEventId(req.params.commentId);
-  const body: unknown = req.body;
-  const field = (name: string) =>
-    typeof body === 'object' && body !== null && name in body
-      ? (body as Record<string, unknown>)[name]
-      : undefined;
-  const reason = field('reason');
-  const rawNote = field('note');
-  const note = typeof rawNote === 'string' ? rawNote.trim() : '';
-  const fields: Record<string, string> = {};
-  if (!isReportReason(reason)) fields.reason = '請選擇檢舉原因';
-  if (rawNote !== undefined && rawNote !== null && typeof rawNote !== 'string') {
-    fields.note = '補充說明格式有誤';
-  } else if (note.length > REPORT_NOTE_MAX_LENGTH) {
-    fields.note = `補充說明不可超過 ${REPORT_NOTE_MAX_LENGTH} 個字元`;
-  }
-  if (commentId === undefined) {
-    res.status(404).json({ error: 'not_found', message: '找不到這則留言' });
-    return;
-  }
-  if (!isReportReason(reason) || Object.keys(fields).length > 0) {
-    res.status(400).json({ error: 'validation_error', message: '檢舉資料有誤', fields });
-    return;
-  }
-  const result = createCommentReport(getDb(), {
-    eventId: event.id,
-    commentId,
-    reporterId: req.user.id,
-    reason,
-    note: note || null,
-  });
-  if (result.ok) {
-    res.status(201).json({ ok: true });
-  } else if (result.error === 'comment_not_found') {
-    res.status(404).json({ error: 'not_found', message: '找不到這則留言' });
-  } else if (result.error === 'own_comment') {
-    res.status(400).json({ error: 'own_comment', message: '不能檢舉自己的留言' });
-  } else {
-    res.status(409).json({ error: 'already_reported', message: '你已經檢舉過這則留言' });
-  }
-});
+eventsRouter.post(
+  '/:eventId/comments/:commentId/reports',
+  requireAuth,
+  requireNotSuspended,
+  (req, res) => {
+    const event = findPublishedEventOr404(req.params.eventId, res);
+    if (!event || !req.user) return;
+    const commentId = parseEventId(req.params.commentId);
+    const body: unknown = req.body;
+    const field = (name: string) =>
+      typeof body === 'object' && body !== null && name in body
+        ? (body as Record<string, unknown>)[name]
+        : undefined;
+    const reason = field('reason');
+    const rawNote = field('note');
+    const note = typeof rawNote === 'string' ? rawNote.trim() : '';
+    const fields: Record<string, string> = {};
+    if (!isReportReason(reason)) fields.reason = '請選擇檢舉原因';
+    if (rawNote !== undefined && rawNote !== null && typeof rawNote !== 'string') {
+      fields.note = '補充說明格式有誤';
+    } else if (note.length > REPORT_NOTE_MAX_LENGTH) {
+      fields.note = `補充說明不可超過 ${REPORT_NOTE_MAX_LENGTH} 個字元`;
+    }
+    if (commentId === undefined) {
+      res.status(404).json({ error: 'not_found', message: '找不到這則留言' });
+      return;
+    }
+    if (!isReportReason(reason) || Object.keys(fields).length > 0) {
+      res.status(400).json({ error: 'validation_error', message: '檢舉資料有誤', fields });
+      return;
+    }
+    const result = createCommentReport(getDb(), {
+      eventId: event.id,
+      commentId,
+      reporterId: req.user.id,
+      reason,
+      note: note || null,
+    });
+    if (result.ok) {
+      res.status(201).json({ ok: true });
+    } else if (result.error === 'comment_not_found') {
+      res.status(404).json({ error: 'not_found', message: '找不到這則留言' });
+    } else if (result.error === 'own_comment') {
+      res.status(400).json({ error: 'own_comment', message: '不能檢舉自己的留言' });
+    } else {
+      res.status(409).json({ error: 'already_reported', message: '你已經檢舉過這則留言' });
+    }
+  },
+);
 
 // US-11 活動評價：未登入可看平均分數與人數，評分需登入；每人每活動一筆，再次評分即修改
 eventsRouter.get('/:eventId/ratings', (req, res) => {
@@ -386,7 +402,7 @@ eventsRouter.get('/:eventId/ratings', (req, res) => {
   res.json({ rating: getEventRatingSummary(getDb(), event.id, req.user?.id) });
 });
 
-eventsRouter.put('/:eventId/ratings', requireAuth, (req, res) => {
+eventsRouter.put('/:eventId/ratings', requireAuth, requireNotSuspended, (req, res) => {
   const event = findPublishedEventOr404(req.params.eventId, res);
   if (!event || !req.user) return;
   const body: unknown = req.body;
