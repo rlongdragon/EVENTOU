@@ -432,4 +432,199 @@ export const migrations: Migration[] = [
       CREATE INDEX comment_likes_user ON comment_likes (user_id);
     `,
   },
+  {
+    id: 16,
+    name: 'switch_users_to_ntou_cas',
+    // #90 登入改用海大 CAS，不再保存密碼：
+    // - student_id：CAS 驗證後回傳的學號（cas:user），唯一；改版前的帳號沒有學號，保留資料但無法再登入。
+    // - email：改為選填的通知信箱（US-08），不再唯一，也不再當登入帳號。
+    // - 移除 password_hash；清空 sessions，所有人重新以 CAS 登入。
+    // 15 個資料表以外鍵參照 users，SQLite 無法直接改欄位限制，所以重建整張表（見 migrate.ts）。
+    rebuildsReferencedTable: true,
+    up: `
+      CREATE TABLE users_new (
+        id INTEGER PRIMARY KEY,
+        student_id TEXT UNIQUE,
+        email TEXT COLLATE NOCASE,
+        display_name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      INSERT INTO users_new (id, email, display_name, role, created_at)
+        SELECT id, email, display_name, role, created_at FROM users;
+
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+
+      DELETE FROM sessions;
+    `,
+  },
+  {
+    id: 17,
+    name: 'shorten_default_display_names',
+    // #90 預設顯示名稱改為學號前 5 碼加 *（01357107 → 01357*），看得出系所但不露出完整學號。
+    // 只更新還在用舊預設值（0135****）的帳號，使用者自己改過的名稱不動。
+    up: `
+      UPDATE users
+      SET display_name = CASE
+        WHEN length(student_id) > 5 THEN substr(student_id, 1, 5) || '*'
+        ELSE substr(student_id, 1, max(0, length(student_id) - 2)) || '*'
+      END
+      WHERE student_id IS NOT NULL
+        AND display_name = substr(student_id, 1, min(4, max(0, length(student_id) - 4)))
+          || substr('********************************', 1,
+            max(4, length(student_id) - min(4, max(0, length(student_id) - 4))));
+    `,
+  },
+  {
+    id: 18,
+    name: 'create_email_verifications',
+    // #99 修改通知信箱須寄驗證信確認：驗證前 users.email 不變，通知仍寄到原本已驗證的信箱。
+    // 每次寄驗證信新增一筆（重寄也是），以便計算寄送頻率；token 只存 SHA-256。
+    up: `
+      CREATE TABLE email_verifications (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        email TEXT NOT NULL COLLATE NOCASE,
+        token_hash TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending', 'verified', 'cancelled')),
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        verified_at TEXT
+      );
+
+      CREATE INDEX email_verifications_user ON email_verifications (user_id, created_at);
+    `,
+  },
+  {
+    id: 19,
+    name: 'unique_default_display_names',
+    // #100 預設顯示名稱加上由 id 產生的短代碼（01357* → 01357*-3F2A1），同系同屆的人不再同名。
+    // 算式與 auth.displayName.ts 的 displayNameCode 相同；只更新仍在用預設名稱的帳號。
+    up: `
+      UPDATE users
+      SET display_name = display_name || '-' || printf('%05X', (id * 40503) % 1048576)
+      WHERE student_id IS NOT NULL
+        AND display_name = CASE
+          WHEN length(student_id) > 5 THEN substr(student_id, 1, 5) || '*'
+          ELSE substr(student_id, 1, max(0, length(student_id) - 2)) || '*'
+        END;
+    `,
+  },
+  {
+    id: 20,
+    name: 'add_llm_extraction_topics_and_personalization',
+    // #69 LLM 整理公告與細分類：
+    // - events.topics：主題（可多選，值域見 EVENT_TOPICS），和 category（形式）組合篩選。
+    // - events.summary：LLM 摘要；is_event：0 代表行政公告，維持 needs_review 但不算待審核活動。
+    // - events.audience_departments／audience_grades：適用系所與年級（#88 推薦用）。
+    // - llm_extractions：以公告內容雜湊快取 LLM 結果，內容沒變就不再呼叫。
+    // #88 個人化推薦：users 新增入學學年（民國）、系所與是否開啟個人化。
+    // published_events 的欄位清單與 migration 12 相同，只多加上新欄位。
+    up: `
+      DROP VIEW published_events;
+
+      ALTER TABLE events ADD COLUMN topics TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(topics) AND json_type(topics) = 'array');
+      ALTER TABLE events ADD COLUMN summary TEXT;
+      ALTER TABLE events ADD COLUMN is_event INTEGER NOT NULL DEFAULT 1 CHECK (is_event IN (0, 1));
+      ALTER TABLE events ADD COLUMN audience_departments TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(audience_departments) AND json_type(audience_departments) = 'array');
+      ALTER TABLE events ADD COLUMN audience_grades TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(audience_grades) AND json_type(audience_grades) = 'array');
+
+      CREATE TABLE llm_extractions (
+        content_hash TEXT NOT NULL,
+        model TEXT NOT NULL,
+        result TEXT NOT NULL CHECK (json_valid(result)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (content_hash, model)
+      );
+
+      ALTER TABLE users ADD COLUMN admission_year INTEGER;
+      ALTER TABLE users ADD COLUMN department TEXT;
+      ALTER TABLE users ADD COLUMN personalize INTEGER NOT NULL DEFAULT 1
+        CHECK (personalize IN (0, 1));
+
+      -- 已登入過的資工系學士班帳號補上系所與入學學年（規則同 profileFromStudentId）
+      UPDATE users
+      SET department = 'csie', admission_year = 100 + CAST(substr(student_id, 2, 2) AS INTEGER)
+      WHERE student_id GLOB '0[0-9][0-9]57[0-9][0-9][0-9]';
+
+      CREATE VIEW published_events AS
+      SELECT
+        e.id, e.title, e.description, e.category, e.tags, e.start_time, e.end_time, e.all_day,
+        COALESCE(e.location, (
+          SELECT d.location FROM events d
+          WHERE d.duplicate_of = e.id AND d.dedup_status = 'merged' AND d.location IS NOT NULL
+          ORDER BY d.id LIMIT 1
+        )) AS location,
+        COALESCE(e.organizer, (
+          SELECT d.organizer FROM events d
+          WHERE d.duplicate_of = e.id AND d.dedup_status = 'merged' AND d.organizer IS NOT NULL
+          ORDER BY d.id LIMIT 1
+        )) AS organizer,
+        COALESCE(e.registration_url, (
+          SELECT d.registration_url FROM events d
+          WHERE d.duplicate_of = e.id AND d.dedup_status = 'merged' AND d.registration_url IS NOT NULL
+          ORDER BY d.id LIMIT 1
+        )) AS registration_url,
+        e.source_id, e.original_url, e.status, e.review_reasons, e.created_at, e.updated_at,
+        e.duplicate_of, e.dedup_status, e.dedup_score,
+        e.topics, e.summary, e.is_event, e.audience_departments, e.audience_grades
+      FROM events e
+      WHERE e.status = 'published'
+        AND NOT (
+          e.dedup_status = 'merged'
+          AND EXISTS (SELECT 1 FROM events k WHERE k.id = e.duplicate_of AND k.status = 'published')
+        );
+    `,
+  },
+  {
+    id: 21,
+    name: 'add_event_audiences_and_user_interests',
+    // 分類改成三個維度：資訊類別（category）、內容領域（topics）、資訊受眾（audiences，值域見 EVENT_AUDIENCES）。
+    // #98 使用者用一段話描述自己，AI 建議偏好領域，使用者確認後存在 interest_topics；描述只存在後端。
+    // published_events 的欄位清單與 migration 20 相同，只多加上 audiences。
+    up: `
+      DROP VIEW published_events;
+
+      ALTER TABLE events ADD COLUMN audiences TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(audiences) AND json_type(audiences) = 'array');
+
+      ALTER TABLE users ADD COLUMN interest_description TEXT;
+      ALTER TABLE users ADD COLUMN interest_topics TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(interest_topics) AND json_type(interest_topics) = 'array');
+
+      CREATE VIEW published_events AS
+      SELECT
+        e.id, e.title, e.description, e.category, e.tags, e.start_time, e.end_time, e.all_day,
+        COALESCE(e.location, (
+          SELECT d.location FROM events d
+          WHERE d.duplicate_of = e.id AND d.dedup_status = 'merged' AND d.location IS NOT NULL
+          ORDER BY d.id LIMIT 1
+        )) AS location,
+        COALESCE(e.organizer, (
+          SELECT d.organizer FROM events d
+          WHERE d.duplicate_of = e.id AND d.dedup_status = 'merged' AND d.organizer IS NOT NULL
+          ORDER BY d.id LIMIT 1
+        )) AS organizer,
+        COALESCE(e.registration_url, (
+          SELECT d.registration_url FROM events d
+          WHERE d.duplicate_of = e.id AND d.dedup_status = 'merged' AND d.registration_url IS NOT NULL
+          ORDER BY d.id LIMIT 1
+        )) AS registration_url,
+        e.source_id, e.original_url, e.status, e.review_reasons, e.created_at, e.updated_at,
+        e.duplicate_of, e.dedup_status, e.dedup_score,
+        e.topics, e.summary, e.is_event, e.audience_departments, e.audience_grades, e.audiences
+      FROM events e
+      WHERE e.status = 'published'
+        AND NOT (
+          e.dedup_status = 'merged'
+          AND EXISTS (SELECT 1 FROM events k WHERE k.id = e.duplicate_of AND k.status = 'published')
+        );
+    `,
+  },
 ];

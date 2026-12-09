@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=.env.development --env-file-if-exists=.env src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=.env dist/index.js",
     "lint": "eslint .",
@@ -13,7 +13,8 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "user:set-role": "tsx --env-file-if-exists=.env src/modules/auth/setRole.cli.ts",
     "sources:seed-ntou": "tsx --env-file-if-exists=.env src/modules/sources/seedNtou.cli.ts",
-    "notifications:retry": "tsx --env-file-if-exists=.env src/modules/subscriptions/retryNotifications.cli.ts"
+    "notifications:retry": "tsx --env-file-if-exists=.env src/modules/subscriptions/retryNotifications.cli.ts",
+    "events:reprocess": "tsx --env-file-if-exists=.env src/modules/events/reprocess.cli.ts"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

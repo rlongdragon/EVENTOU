@@ -3,19 +3,33 @@ export type Role = 'user' | 'admin';
 
 export interface User {
   id: number;
-  email: string;
+  /** 海大 CAS 回傳的學號；只有本人看得到 */
+  studentId: string | null;
+  /** 已驗證的新活動通知信箱，null 表示不寄 */
+  email: string | null;
+  /** #99 等待驗證的新信箱；驗證前通知仍寄到 email */
+  pendingEmail?: string | null;
   displayName: string;
   role: Role;
   createdAt: string;
+  /** #88 個人化推薦：系所代碼（目前只有 csie）、入學學年（民國）、由後端推算的年級 */
+  department: string | null;
+  admissionYear: number | null;
+  grade: number | null;
+  personalize: boolean;
+  /** #98 自我描述與確認過的偏好領域代碼 */
+  interestDescription: string | null;
+  interestTopics: string[];
 }
 
-export interface LoginInput {
-  email: string;
-  password: string;
-}
-
-export interface RegisterInput extends LoginInput {
-  displayName: string;
+export interface ProfileInput {
+  displayName?: string;
+  email?: string;
+  department?: string | null;
+  admissionYear?: number | null;
+  personalize?: boolean;
+  interestDescription?: string;
+  interestTopics?: string[];
 }
 
 /** 後端回傳的錯誤，fields 為各欄位的錯誤訊息。 */
@@ -61,22 +75,68 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<User | nul
   }
 }
 
-export async function login(input: LoginInput): Promise<User> {
-  const { user } = await request<{ user: User }>('/api/auth/login', {
+/** 以海大 CAS 登入的網址，登入完成後回到 redirect（站內路徑） */
+export function casLoginUrl(redirect = '/'): string {
+  return `/api/auth/cas/login?redirect=${encodeURIComponent(redirect)}`;
+}
+
+/** 開發模式的模擬登入（npm run dev 才開啟，正式環境停用） */
+export async function devLogin(studentId: string, role: Role): Promise<User> {
+  const { user } = await request<{ user: User }>('/api/auth/dev-login', {
     method: 'POST',
+    body: JSON.stringify({ studentId, role }),
+  });
+  return user;
+}
+
+export async function updateProfile(input: ProfileInput): Promise<User> {
+  const { user } = await request<{ user: User }>('/api/auth/me', {
+    method: 'PATCH',
     body: JSON.stringify(input),
   });
   return user;
 }
 
-export async function register(input: RegisterInput): Promise<User> {
-  const { user } = await request<{ user: User }>('/api/auth/register', {
+/** #98 依自我描述請 AI 建議偏好領域；AI 無法使用時回傳 null，改由使用者手動勾選 */
+export async function suggestInterests(description: string): Promise<string[] | null> {
+  try {
+    const { topics } = await request<{ topics: string[] }>('/api/auth/me/interests/suggest', {
+      method: 'POST',
+      body: JSON.stringify({ description }),
+    });
+    return topics;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 503 || error.status === 429)) return null;
+    throw error;
+  }
+}
+
+/** #99 重寄驗證信 */
+export async function resendEmailVerification(): Promise<User> {
+  const { user } = await request<{ user: User }>('/api/auth/me/email-verification', {
     method: 'POST',
-    body: JSON.stringify(input),
   });
   return user;
 }
 
-export async function logout(): Promise<void> {
-  await request<void>('/api/auth/logout', { method: 'POST' });
+/** #99 取消修改信箱，繼續使用原本的通知信箱 */
+export async function cancelEmailVerification(): Promise<User> {
+  const { user } = await request<{ user: User }>('/api/auth/me/email-verification', {
+    method: 'DELETE',
+  });
+  return user;
+}
+
+/** #99 以驗證信中的 token 完成驗證；不需登入 */
+export async function verifyEmail(token: string): Promise<void> {
+  await request('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+/** 登出本站；cas 為 true 時回傳海大 CAS 的登出網址，由呼叫端導過去 */
+export async function logout(cas = false): Promise<string | null> {
+  const { casLogoutUrl } = await request<{ casLogoutUrl: string | null }>('/api/auth/logout', {
+    method: 'POST',
+    body: JSON.stringify({ cas }),
+  });
+  return casLogoutUrl;
 }
