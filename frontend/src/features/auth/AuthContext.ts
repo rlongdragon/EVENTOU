@@ -13,6 +13,8 @@ export interface AuthContextValue {
   /** #99 重寄或取消等待驗證的通知信箱 */
   resendEmailVerification: () => Promise<void>;
   cancelEmailVerification: () => Promise<void>;
+  /** 按「我知道了」確認警告，確認後從 user.warnings 移除 */
+  acknowledgeWarning: (warningId: number) => Promise<void>;
   /** 重新向後端取得登入狀態（例如完成信箱驗證後） */
   refreshUser: () => Promise<void>;
   /** cas 為 true 時一併登出海大 CAS（會離開本站） */

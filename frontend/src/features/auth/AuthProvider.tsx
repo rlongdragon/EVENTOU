@@ -32,6 +32,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       resendEmailVerification: async () => setUser(await authApi.resendEmailVerification()),
       cancelEmailVerification: async () => setUser(await authApi.cancelEmailVerification()),
+      acknowledgeWarning: async (warningId) => {
+        await authApi.acknowledgeWarning(warningId);
+        setUser((current) =>
+          current
+            ? { ...current, warnings: current.warnings.filter((item) => item.id !== warningId) }
+            : current,
+        );
+      },
       refreshUser: async () => setUser(await authApi.fetchCurrentUser()),
       logout: async (cas = false) => {
         const casLogoutUrl = await authApi.logout(cas);
