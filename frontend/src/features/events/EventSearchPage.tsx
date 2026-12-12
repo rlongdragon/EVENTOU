@@ -216,7 +216,23 @@ export function EventSearchPage() {
         <img className="closing-photo" src={wavesPhoto} alt="鼻頭角的礁岩與浪花" />
         <span className="closing-sign">EVENTOU</span>
       </section>
-      <p className="photo-credits">{PHOTO_CREDITS}</p>
+      <p className="photo-credits">
+        照片來源 Wikimedia Commons，部分照片經裁切、縮放或調色：
+        {PHOTO_CREDITS.map((credit, index) => (
+          <span key={`${credit.author}-${credit.license}-${index}`}>
+            {' '}
+            {credit.description}（
+            <a href={credit.authorUrl} target="_blank" rel="noreferrer">
+              {credit.author}
+            </a>
+            ，
+            <a href={credit.licenseUrl} target="_blank" rel="noreferrer">
+              {credit.license}
+            </a>
+            ）；
+          </span>
+        ))}
+      </p>
     </>
   );
 }
