@@ -1,6 +1,21 @@
 // 與 backend/src/modules/auth/roles.ts 的 ROLES 保持一致；訪客 = 未登入（user 為 null）
 export type Role = 'user' | 'admin';
 
+/** 管理員施予的停權；expiresAt 為 null 表示永久（與後端 moderation.service.ts 一致） */
+export interface ActiveSuspension {
+  id: number;
+  reason: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+/** 管理員的警告，使用者按「我知道了」後不再出現 */
+export interface PendingWarning {
+  id: number;
+  reason: string;
+  createdAt: string;
+}
+
 export interface User {
   id: number;
   /** 海大 CAS 回傳的學號；只有本人看得到 */
@@ -20,6 +35,10 @@ export interface User {
   /** #98 自我描述與確認過的偏好領域代碼 */
   interestDescription: string | null;
   interestTopics: string[];
+  /** 目前有效的停權，沒有時為 null */
+  suspension: ActiveSuspension | null;
+  /** 尚未確認的警告，由舊到新 */
+  warnings: PendingWarning[];
 }
 
 export interface ProfileInput {
@@ -46,7 +65,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...init.headers },
@@ -139,4 +158,9 @@ export async function logout(cas = false): Promise<string | null> {
     body: JSON.stringify({ cas }),
   });
   return casLogoutUrl;
+}
+
+/** 確認已讀管理員的警告 */
+export async function acknowledgeWarning(warningId: number): Promise<void> {
+  await request(`/api/auth/me/warnings/${warningId}/acknowledge`, { method: 'POST' });
 }
