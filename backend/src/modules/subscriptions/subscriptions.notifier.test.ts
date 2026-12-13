@@ -113,7 +113,14 @@ describe('新活動 Email 通知（US-08）', () => {
 
     const result = await runNotificationCycle(mailer, BASE_URL, now);
 
-    assert.deepEqual(result, { dispatchedEvents: 1, sent: 1, failed: 0, skipped: 0 });
+    assert.deepEqual(result, {
+      dispatchedEvents: 1,
+      sent: 1,
+      failed: 0,
+      skipped: 0,
+      deferred: 0,
+      digests: 0,
+    });
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, 'alice@example.com');
     assert.match(sent[0].subject, /海大講座/);
@@ -214,7 +221,14 @@ describe('新活動 Email 通知（US-08）', () => {
     mailer.failing = true;
 
     const failed = await runNotificationCycle(mailer, BASE_URL, now);
-    assert.deepEqual(failed, { dispatchedEvents: 1, sent: 0, failed: 1, skipped: 0 });
+    assert.deepEqual(failed, {
+      dispatchedEvents: 1,
+      sent: 0,
+      failed: 1,
+      skipped: 0,
+      deferred: 0,
+      digests: 0,
+    });
     let [record] = notifications();
     assert.equal(record.status, 'pending');
     assert.equal(record.attempts, 1);

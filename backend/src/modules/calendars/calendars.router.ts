@@ -18,6 +18,7 @@ import {
   setEventMark,
 } from './calendars.mine.js';
 import { listCalendarEventsByCategory, listCalendarSources } from './calendars.repository.js';
+import { recordInteraction } from '../events/events.interactions.js';
 
 // 行事曆：站內月曆、我的行事曆與 iCal 同步
 export const calendarsRouter = Router();
@@ -196,10 +197,16 @@ calendarsRouter.put('/events/:eventId/mark', requireAuth, (req, res) => {
   }
   const eventId = parseId(req.params.eventId);
   const result = eventId === undefined ? undefined : setEventMark(getDb(), userId, eventId, state);
-  if (!result) {
+  if (!result || eventId === undefined) {
     sendEventNotFound(res);
     return;
   }
+  // #108 加入或隱藏是最強的行為訊號；關閉個人化時不記錄
+  recordInteraction(getDb(), {
+    userId,
+    eventId,
+    kind: state === 'added' ? 'calendar_add' : 'calendar_hide',
+  });
   res.json(result);
 });
 

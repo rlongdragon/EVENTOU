@@ -22,6 +22,7 @@ import {
   unfollowSource,
   unsubscribeCategory,
 } from './subscriptions.service.js';
+import { getPushSettings, parsePushSettings, setPushSettings } from './subscriptions.push.js';
 
 // 追蹤與通知：追蹤的類別、領域與來源決定「我的行事曆」的內容，也決定新活動 Email 通知的對象
 export const subscriptionsRouter = Router();
@@ -45,6 +46,8 @@ function sendSubscriptions(res: Response, userId: number): void {
     })),
     sources: listSourceFollows(userId),
     emailNotifications: getCalendarSettings(getDb(), userId).emailNotifications,
+    // #108 推播頻率：每日即時信上限、摘要時間、勿擾時段（台北時間的小時）
+    push: getPushSettings(getDb(), userId),
   });
 }
 
@@ -82,19 +85,30 @@ subscriptionsRouter.get('/', (req, res) => {
   sendSubscriptions(res, userId);
 });
 
-// Email 通知總開關：關閉後，追蹤的類別或來源有新活動也不寄信
+// Email 通知總開關與推播頻率（#108）；只更新有送的欄位
 subscriptionsRouter.patch('/settings', (req, res) => {
   const userId = currentUserId(req, res);
   if (userId === undefined) return;
-  const enabled: unknown = (req.body as { emailNotifications?: unknown } | undefined)
-    ?.emailNotifications;
-  if (typeof enabled !== 'boolean') {
-    res
-      .status(400)
-      .json({ error: 'validation_error', message: 'emailNotifications 請使用 true 或 false' });
+  const raw: Record<string, unknown> =
+    typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
+  const fields: Record<string, string> = {};
+  const enabled = raw.emailNotifications;
+  if (enabled !== undefined && typeof enabled !== 'boolean') {
+    fields.emailNotifications = '請使用 true 或 false';
+  }
+  const push = parsePushSettings(raw);
+  Object.assign(fields, push.fields);
+  const nothing = enabled === undefined && !Object.keys(push.value).length;
+  if (Object.keys(fields).length || nothing) {
+    res.status(400).json({
+      error: 'validation_error',
+      message: nothing ? '沒有要更新的設定' : '通知設定有誤',
+      fields,
+    });
     return;
   }
-  setEmailNotifications(getDb(), userId, enabled);
+  if (typeof enabled === 'boolean') setEmailNotifications(getDb(), userId, enabled);
+  if (Object.keys(push.value).length) setPushSettings(getDb(), userId, push.value);
   sendSubscriptions(res, userId);
 });
 

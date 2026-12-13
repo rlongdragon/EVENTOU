@@ -1,6 +1,8 @@
+import { behaviorScore, type BehaviorProfile } from './events.behavior.js';
 import type { Department, EventAudience, EventCategory, EventTopic } from './events.types.js';
 
 // #88／#98 相關度計分：先用規則加權，之後再換推薦演算法。分數達 RELEVANT_SCORE 才算「跟我相關」。
+// #108 加上行為偏好（events.behavior.ts），範圍 -3～+4，不會蓋過系所與偏好領域。
 
 export interface RelevanceProfile {
   department: Department | null;
@@ -8,6 +10,8 @@ export interface RelevanceProfile {
   grade: number | null;
   /** 使用者確認過的偏好領域（#98） */
   interests: EventTopic[];
+  /** 依點擊、加入行事曆等行為累積的偏好（#108）；沒有行為紀錄時為 null 或省略 */
+  behavior?: BehaviorProfile | null;
 }
 
 export interface RelevanceTarget {
@@ -16,6 +20,8 @@ export interface RelevanceTarget {
   audiences: EventAudience[];
   audienceDepartments: Department[];
   audienceGrades: number[];
+  /** 來源；行為偏好會參考使用者常看的來源 */
+  sourceId?: number | null;
 }
 
 export const RELEVANT_SCORE = 2;
@@ -29,7 +35,7 @@ const DEPARTMENT_TOPICS: Record<Department, Partial<Record<EventTopic, number>>>
 const NON_STUDENT_AUDIENCES: EventAudience[] = ['staff', 'public'];
 
 export function relevanceScore(profile: RelevanceProfile, event: RelevanceTarget): number {
-  let score = 0;
+  let score = profile.behavior ? behaviorScore(profile.behavior, event) : 0;
   if (profile.department) {
     if (event.audienceDepartments.includes(profile.department)) score += 3;
     const weights = DEPARTMENT_TOPICS[profile.department];

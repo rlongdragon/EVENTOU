@@ -233,7 +233,7 @@ export function searchPublishedEvents(
   }
   const where = `WHERE ${conditions.join(' AND ')}`;
   const columns = `id, title, category, topics, summary, is_event, audiences, audience_departments,
-    audience_grades, start_time, end_time, all_day, location`;
+    audience_grades, start_time, end_time, all_day, location, source_id`;
   const toSummary = (row: Record<string, SQLOutputValue>) => {
     const extras = eventExtras(row);
     return {
@@ -257,10 +257,14 @@ export function searchPublishedEvents(
     const ranked = db
       .prepare(`SELECT ${columns} FROM published_events ${where} ORDER BY start_time, id`)
       .all(...params)
-      .map(toSummary)
-      .map(({ item, extras }) => ({
+      .map((row) => ({ ...toSummary(row), row }))
+      .map(({ item, extras, row }) => ({
         item,
-        score: relevanceScore(profile, { ...extras, category: item.category }),
+        score: relevanceScore(profile, {
+          ...extras,
+          category: item.category,
+          sourceId: row.source_id === null ? null : Number(row.source_id),
+        }),
       }))
       .filter(({ score }) => score >= RELEVANT_SCORE)
       .sort((a, b) => b.score - a.score);

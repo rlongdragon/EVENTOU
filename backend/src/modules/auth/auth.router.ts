@@ -11,6 +11,7 @@ import {
 } from './auth.service.js';
 import { currentAcademicYear, gradeFromAdmissionYear } from '../events/events.relevance.js';
 import { INTEREST_DESCRIPTION_MAX_LENGTH, suggestInterestTopics } from '../events/events.llm.js';
+import { clearInteractions } from '../events/events.interactions.js';
 import { isDepartment, isEventTopic } from '../events/events.types.js';
 import { isRole } from './roles.js';
 import { getDb } from '../../db/index.js';
@@ -320,6 +321,12 @@ function allowSuggest(userId: number, now = Date.now()): boolean {
 
 // #98 依自我描述建議偏好領域。只回傳建議，不改使用者設定；使用者確認後再用 PATCH /me 儲存。
 // 沒有設定 LLM 或呼叫失敗時回 503，前端改成讓使用者手動勾選。描述不寫進紀錄檔。
+// #108 清除自己的行為紀錄（點擊、加入行事曆等），推薦回到只依系所、年級與偏好領域
+authRouter.delete('/me/interactions', requireAuth, (req, res) => {
+  if (!req.user) return;
+  res.json({ cleared: clearInteractions(getDb(), req.user.id) });
+});
+
 authRouter.post('/me/interests/suggest', requireAuth, async (req, res) => {
   if (!req.user) return;
   const raw: unknown = (req.body as { description?: unknown } | undefined)?.description;

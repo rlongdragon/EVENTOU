@@ -34,7 +34,8 @@ import {
   upsertEventRating,
 } from './events.ratings.js';
 import { findPublishedEventById, searchPublishedEvents } from './events.repository.js';
-import { gradeFromAdmissionYear, type RelevanceProfile } from './events.relevance.js';
+import { recordInteraction, relevanceProfileForUser } from './events.interactions.js';
+import type { RelevanceProfile } from './events.relevance.js';
 import {
   EVENT_CATEGORIES,
   EVENT_CATEGORY_LABELS,
@@ -60,12 +61,13 @@ function positiveInt(value: unknown, fallback: number): number {
   return typeof value === 'string' && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : fallback;
 }
 
-/** 已登入、開啟個人化且推得出系所或年級的使用者才有「跟我相關」（#88）。 */
+/**
+ * 已登入、開啟個人化，且有系所、年級、偏好領域或行為紀錄其中一項的使用者才有「跟我相關」
+ * （#88、#98、#108）。
+ */
 function relevanceProfile(user: Express.Request['user']): RelevanceProfile | null {
   if (!user?.personalize) return null;
-  const grade = gradeFromAdmissionYear(user.admissionYear);
-  if (!user.department && grade === null && !user.interestTopics.length) return null;
-  return { department: user.department, grade, interests: user.interestTopics };
+  return relevanceProfileForUser(getDb(), user.id);
 }
 
 const topicLabels = (topics: EventTopic[]) =>
@@ -201,6 +203,9 @@ eventsRouter.get('/:eventId', (req, res) => {
   if (!event) return;
   // categoryLabel 取自 EVENT_CATEGORY_LABELS（類別顯示名稱的單一來源）；查無對照時顯示代碼
   const categoryLabel = EVENT_CATEGORY_LABELS[event.category] ?? event.category;
+  // #108 登入的使用者點進活動頁記為行為（同一活動一天只算一次；關閉個人化時不記錄）
+  if (req.user)
+    recordInteraction(getDb(), { userId: req.user.id, eventId: event.id, kind: 'view' });
   // US-20 sources：自己的來源與合併進來的活動的來源，活動頁列出全部
   res.json({
     event: {
@@ -274,6 +279,7 @@ eventsRouter.post('/:eventId/comments', requireAuth, requireNotSuspended, (req, 
     content,
     parentId,
   });
+  recordInteraction(getDb(), { userId: req.user.id, eventId: event.id, kind: 'comment' });
   res.status(201).json({ comment });
 });
 
@@ -338,6 +344,10 @@ for (const [method, liked] of [
         commentId === undefined
           ? undefined
           : setCommentLike(getDb(), { eventId: event.id, commentId, userId: req.user.id, liked });
+      // #108 按讚記為行為；收回讚不扣分，只是不再加分
+      if (result && liked) {
+        recordInteraction(getDb(), { userId: req.user.id, eventId: event.id, kind: 'like' });
+      }
       if (result) res.json(result);
       else sendCommentNotFound(res);
     },
@@ -418,5 +428,23 @@ eventsRouter.put('/:eventId/ratings', requireAuth, requireNotSuspended, (req, re
     return;
   }
   const rating = upsertEventRating(getDb(), { eventId: event.id, userId: req.user.id, score });
+  recordInteraction(getDb(), {
+    userId: req.user.id,
+    eventId: event.id,
+    kind: 'rating',
+    value: score,
+  });
   res.json({ rating });
+});
+
+// #108 前端在使用者點報名連結或原始公告連結時呼叫；其他行為由後端在對應的 API 自動記錄
+eventsRouter.post('/:eventId/interactions', requireAuth, (req, res) => {
+  const event = findPublishedEventOr404(req.params.eventId, res);
+  if (!event || !req.user) return;
+  if (bodyField(req.body, 'kind') !== 'outbound_click') {
+    res.status(400).json({ error: 'validation_error', message: 'kind 只接受 outbound_click' });
+    return;
+  }
+  recordInteraction(getDb(), { userId: req.user.id, eventId: event.id, kind: 'outbound_click' });
+  res.status(204).end();
 });

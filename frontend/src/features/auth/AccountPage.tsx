@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { fetchTaxonomy, type CodeLabel } from '../events/api';
-import { ApiError, suggestInterests } from './api';
+import { PushSettingsPanel } from '../subscriptions/PushSettingsPanel';
+import { ApiError, clearInteractions, suggestInterests } from './api';
 import { AdminBadge } from './AdminBadge';
 import { useAuth } from './AuthContext';
 
@@ -19,7 +20,7 @@ const noticeStyle = {
 } as const;
 const DESCRIPTION_MAX_LENGTH = 200;
 
-/** #90 會員資料、#99 通知信箱驗證、#88 個人化推薦、#98 自我描述與偏好領域 */
+/** #90 會員資料、#99 通知信箱驗證、#88 個人化推薦、#98 自我描述與偏好領域、#108 行為紀錄與推播設定 */
 export function AccountPage() {
   const { user, updateProfile, resendEmailVerification, cancelEmailVerification } = useAuth();
   const [submitting, setSubmitting] = useState(false);
@@ -31,6 +32,7 @@ export function AccountPage() {
   const [interests, setInterests] = useState<string[]>(user?.interestTopics ?? []);
   const [suggesting, setSuggesting] = useState(false);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  const [clearNote, setClearNote] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,6 +46,16 @@ export function AccountPage() {
 
   if (!user) return null;
   const pendingEmail = user.pendingEmail ?? null;
+
+  async function handleClearInteractions() {
+    setClearNote(null);
+    try {
+      const cleared = await clearInteractions();
+      setClearNote(cleared ? `已清除 ${cleared} 筆行為紀錄` : '目前沒有行為紀錄');
+    } catch {
+      setClearNote('無法清除，請稍後再試');
+    }
+  }
 
   function showError(caught: unknown) {
     if (caught instanceof ApiError) {
@@ -197,6 +209,16 @@ export function AccountPage() {
             <input type="checkbox" name="personalize" defaultChecked={user.personalize} />
             首頁預設顯示跟我相關的活動
           </label>
+          <small>
+            開啟時會記錄你點進活動頁、加入或隱藏行事曆、點報名與原始公告連結、評分、按讚與留言，
+            用來推薦相關活動與決定通知的寄送方式；紀錄保留 90 天，只在本站使用，關閉後不再記錄。
+          </small>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+            <button type="button" onClick={handleClearInteractions}>
+              清除我的行為紀錄
+            </button>
+            {clearNote && <small role="status">{clearNote}</small>}
+          </div>
           <label style={fieldStyle}>
             系所
             <select name="department" defaultValue={user.department ?? ''}>
@@ -274,6 +296,7 @@ export function AccountPage() {
           {submitting ? '儲存中…' : '儲存'}
         </button>
       </form>
+      <PushSettingsPanel />
     </section>
   );
 }
