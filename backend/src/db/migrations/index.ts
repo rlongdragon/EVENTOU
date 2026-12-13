@@ -627,4 +627,28 @@ export const migrations: Migration[] = [
         );
     `,
   },
+  {
+    id: 22,
+    name: 'create_user_sanctions',
+    // 管理員對使用者的警告與停權紀錄；同一張表保留完整歷史，不刪除。
+    // - warning：使用者登入後須按「我知道了」，確認時間寫入 acknowledged_at。
+    // - suspension：expires_at 為 NULL 表示永久；解除時寫入 lifted_at；有效中的停權 =
+    //   lifted_at IS NULL 且（expires_at IS NULL 或尚未到期）。時間皆為 +08:00 的 ISO 字串。
+    up: `
+      CREATE TABLE user_sanctions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('warning', 'suspension')),
+        reason TEXT NOT NULL,
+        created_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT,
+        acknowledged_at TEXT,
+        lifted_at TEXT,
+        lifted_by INTEGER REFERENCES users (id) ON DELETE SET NULL
+      );
+
+      CREATE INDEX user_sanctions_user ON user_sanctions (user_id, kind, created_at);
+    `,
+  },
 ];

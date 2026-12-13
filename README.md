@@ -92,11 +92,12 @@ backend/src/
 - 後端 API：
   - `GET /api/auth/cas/login?redirect=/站內路徑`：導向 CAS 登入頁；`redirect` 只接受站內路徑。
   - `GET /api/auth/cas/callback`：CAS 登入完成後回到這裡，後端以 `serviceValidate` 向 CAS 驗證票證，通過才採用學號；第一次登入自動建立會員資料，之後登入對應到同一筆。失敗時導回 `/login?error=cas`。登入須從同一個瀏覽器發起（`state` 寫在 service 網址與短效 cookie 中），別人取得的票證無法塞進來。
-  - `GET /api/auth/me`（需登入）：回傳 `{ user: { id, studentId, email, pendingEmail, displayName, role, createdAt, department, admissionYear, grade, personalize, interestDescription, interestTopics } }`，學號只有本人看得到；`grade` 由入學學年推算（4 代表 4 年級以上）；`email` 是已驗證的通知信箱，`pendingEmail` 是等待驗證的新信箱。
+  - `GET /api/auth/me`（需登入）：回傳 `{ user: { id, studentId, email, pendingEmail, displayName, role, createdAt, department, admissionYear, grade, personalize, interestDescription, interestTopics } }`，學號只有本人看得到；`grade` 由入學學年推算（4 代表 4 年級以上）；`email` 是已驗證的通知信箱，`pendingEmail` 是等待驗證的新信箱；另附 `suspension`（目前有效的停權，含原因與到期時間，沒有則為 `null`）與 `warnings`（尚未確認的管理員警告）。
   - `PATCH /api/auth/me`（需登入）：body 為 `{ "displayName"?: string, "email"?: string, "department"?: "csie" | null, "admissionYear"?: number | null, "personalize"?: boolean, "interestDescription"?: string, "interestTopics"?: string[] }`，修改顯示名稱（1–50 字）、通知信箱、個人化推薦設定與偏好領域（#88、#98）；信箱傳空字串表示不寄通知。
     - #99 新信箱要驗證：改成其他信箱時寄出驗證信，驗證前通知仍寄到原本的信箱；清空、改回原信箱或改成本人學校信箱時直接生效。驗證信每小時最多寄 3 封，超過回 429 `too_many_requests`；寄送失敗回 502 `mail_failed`。
   - `POST /api/auth/me/email-verification`（需登入）：重寄驗證信；沒有等待驗證的信箱時回 404。
   - `DELETE /api/auth/me/email-verification`（需登入）：取消修改，繼續使用原本的信箱。
+  - `POST /api/auth/me/warnings/:warningId/acknowledge`（需登入）：確認已讀管理員的警告，只能確認自己的；找不到或已確認過回 `404`。
   - `POST /api/auth/verify-email`：body 為 `{ "token": string }`，完成驗證（不需登入）。驗證信的連結開啟前端 `/verify-email?token=…`，由頁面送出 token，避免信箱的連結掃描程式開啟網址就完成驗證；token 24 小時有效、只能用一次，無效時回 400 `invalid_token`。
   - `POST /api/auth/logout`：清除站內 session，回傳 `{ casLogoutUrl }`。body 帶 `{ "cas": true }` 時 `casLogoutUrl` 為海大 CAS 的登出網址，前端導過去一併登出 CAS（TronClass 等校內系統也會一起登出），否則為 `null`。
 - 預設值：顯示名稱為學號前 5 碼加 `*`，再加上由會員 id 產生的 5 碼短代碼（例如 `01357*-3F2A1`，看得出入學年度與系所，但不露出完整學號；短代碼讓同系同屆的人不會同名，#100），本人在帳號頁看得到完整學號；通知信箱為 `學號@mail.ntou.edu.tw`（`SCHOOL_EMAIL_DOMAIN` 可調整，設為空字串則不預設）。兩者都可在「帳號」頁修改，通知信箱改成學校信箱以外的地址時需先驗證（#99）。
@@ -276,6 +277,21 @@ npm run sources:seed-ntou -w backend -- 01357107
 - `generateExtractionConfig` 抓取來源、偵測類型並產生設定；內容沒有可用項目，或類型無法判斷時，回傳 `manual_required` 與原因，不丟例外。
 - 目前尚未包含：靜態 HTML 的選擇器推測、核准後自動觸發、設定存檔、試跑預覽與管理介面（第二個 PR）。自動產生的設定在那之前不會被排程使用。
 - 詳細規則、限制與測試範例見 [`docs/ingestion.md`](docs/ingestion.md)。
+
+### 使用者管理：警告與停權
+
+管理員可以對一般使用者施予警告或停權；處分紀錄存在 `user_sanctions`（migration 22），完整保留歷史，不刪除。
+
+- 管理員 API（皆需管理員，權限以後端為準）：
+  - `GET /api/admin/users?q=&filter=&page=&pageSize=`：使用者清單，新加入的在前面。`q` 比對顯示名稱（部分比對）或完整學號；`filter=suspended` 只列出目前被停權的人；回傳的學號已遮蔽（例如 `01357*`），不提供完整學號。
+  - `GET /api/admin/users/:userId`：使用者摘要與完整處分歷史（警告、停權、處分人、確認與解除時間）。
+  - `POST /api/admin/users/:userId/warnings`：body 為 `{ "reason": string }`（1–500 字），警告使用者。
+  - `POST /api/admin/users/:userId/suspensions`：body 為 `{ "reason": string, "durationDays"?: number }`，`durationDays` 為 1–365 的整數，省略代表永久停權；已有有效停權時回 `409`，要先解除。
+  - `POST /api/admin/users/:userId/suspensions/lift`：解除目前有效的停權，沒有停權時回 `409`。
+  - 不能處分自己或其他管理員（回 `400`），要先把對方降為一般使用者。
+- 警告：使用者登入後要按「我知道了」確認（`POST /api/auth/me/warnings/:warningId/acknowledge`），`GET /api/auth/me` 的 `warnings` 列出尚未確認的警告。
+- 停權：到期自動恢復，也可由管理員提前解除。被停權的使用者仍可登入、瀏覽、使用行事曆與刪除自己的留言，但留言、編輯留言、評分、按讚、檢舉與提交來源會回 `403`，`error` 為 `suspended` 並附上原因與到期時間。
+- 前端使用者管理頁與警告橫幅另開 PR。
 
 ## 功能入口與 TODO
 

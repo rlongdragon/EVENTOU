@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import { requireAuth, requireRole } from '../auth/auth.middleware.js';
+import { requireNotSuspended } from '../moderation/moderation.middleware.js';
 import { withRisk } from './sources.risk.js';
 import {
   createSource,
@@ -70,7 +71,7 @@ function withPublicRisk(sources: Source[]) {
 }
 
 // US-13 提交新的活動資訊來源（需登入）；新來源一律為待審核，不會進入擷取流程
-sourcesRouter.post('/', requireAuth, (req, res) => {
+sourcesRouter.post('/', requireAuth, requireNotSuspended, (req, res) => {
   const userId = req.user?.id;
   if (userId === undefined) {
     res.status(401).json({ error: 'unauthorized', message: '請先登入' });

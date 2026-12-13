@@ -6,6 +6,7 @@ import { calendarsRouter } from './modules/calendars/calendars.router.js';
 import { eventsRouter } from './modules/events/events.router.js';
 import { healthRouter } from './modules/health/health.router.js';
 import { mapRouter } from './modules/map/map.router.js';
+import { adminUsersRouter } from './modules/moderation/moderation.router.js';
 import { sourcesRouter } from './modules/sources/sources.router.js';
 import { subscriptionsRouter } from './modules/subscriptions/subscriptions.router.js';
 
@@ -23,6 +24,7 @@ export function createApp() {
   app.use('/api/subscriptions', subscriptionsRouter);
   app.use('/api/calendars', calendarsRouter);
   app.use('/api/map', mapRouter);
+  app.use('/api/admin/users', adminUsersRouter);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'not_found' });
