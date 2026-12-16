@@ -24,9 +24,15 @@ export function startNotificationScheduler(env: NodeJS.ProcessEnv = process.env)
     running = true;
     try {
       const result = await runNotificationCycle(mailer, baseUrl);
-      if (result.dispatchedEvents || result.sent || result.failed || result.skipped) {
+      if (
+        result.dispatchedEvents ||
+        result.sent ||
+        result.failed ||
+        result.skipped ||
+        result.deferred
+      ) {
         console.log(
-          `[notifications] 新活動 ${result.dispatchedEvents}、寄出 ${result.sent}、失敗 ${result.failed}、略過 ${result.skipped}`,
+          `[notifications] 新活動 ${result.dispatchedEvents}、寄出 ${result.sent}（摘要 ${result.digests} 封）、改入摘要 ${result.deferred}、失敗 ${result.failed}、略過 ${result.skipped}`,
         );
       }
     } catch (error) {

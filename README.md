@@ -201,10 +201,14 @@ npm run sources:seed-ntou -w backend -- 01357107
 
 ### 追蹤與 Email 通知（US-07、US-08）
 
-- 後端 API（皆需登入）：`GET /api/subscriptions`、`PUT|DELETE /api/subscriptions/:category`（追蹤類別）、`PUT|DELETE /api/subscriptions/sources/:sourceId`（追蹤來源，只能追蹤已核准的來源）、`PATCH /api/subscriptions/settings`（body `{ "emailNotifications": boolean }`）。全部回傳 `{ categories: [{ category, label, subscribed }], sources: [{ id, name, type, followed }], emailNotifications }`。重複追蹤或取消都視為成功。
+- 後端 API（皆需登入）：`GET /api/subscriptions`、`PUT|DELETE /api/subscriptions/:category`（追蹤類別）、`PUT|DELETE /api/subscriptions/sources/:sourceId`（追蹤來源，只能追蹤已核准的來源）、`PATCH /api/subscriptions/settings`（body 可含 `emailNotifications`（boolean）與 #108 的推播頻率 `pushDailyLimit`（0–20）、`digestHour`、`quietStart`、`quietEnd`（0–23，台北時間的整點），只更新有送的欄位，格式不符回 `400`）。全部回傳 `{ categories, topics, sources, emailNotifications, push: { dailyLimit, digestHour, quietStart, quietEnd } }`。重複追蹤或取消都視為成功。
 - 通知對象為追蹤該活動類別或來源、有通知信箱、且沒有關閉 Email 通知的使用者（`listEventSubscribers()`，`backend/src/modules/subscriptions/subscriptions.service.ts`），同一人只算一次。
 - 新活動通知由後端背景排程處理（`subscriptions.scheduler.ts`），預設每 5 分鐘一輪，可用 `NOTIFICATION_INTERVAL_MS`（毫秒，預設 `300000`）調整。每一輪從 `published_events` 找出**還沒有派送紀錄**的活動建立寄送紀錄並寄信：重跑擷取或活動內容更新不會再寄，`needs_review` 轉為已發布時才第一次通知。
 - 不通知的情況：活動已經結束、來源審核狀態不是 `approved`、使用者在活動派送之後才追蹤、寄出前已取消追蹤、關閉通知或清空通知信箱。
+- 個人化推播（#108）：派送時替每位收件人算推播分數＝相關度（含行為偏好）＋追蹤命中（+3）＋熱門度（被加入行事曆的人數取對數），分數 ≥ 1.5 即時寄送，否則併入每日摘要（`event_notifications.delivery` 為 `immediate`／`digest`）。追蹤的活動一定會收到，分數只決定即時或摘要；沒有追蹤的活動不推播。
+  - 即時信超過每日上限（預設 3 封）或落在勿擾時段（預設 22:00–08:00）時改併入摘要，不會遺失。
+  - 每日摘要在使用者設定的時間（預設 08:00）把當時已排入的通知合成一封寄出；之後才排入的等隔天，同一天只寄一封。
+  - 每封信附「為什麼推薦給你」（`event_notifications.reasons`），例如追蹤的類別、符合的系所、常看的領域。分數規則集中在 `subscriptions.push.ts` 的 `PUSH_SETTINGS`。
 - 寄送狀態：`pending`（待寄送或待重試）、`sent`、`failed`（試滿 5 次）、`skipped`。`failed` 的可用 `npm run notifications:retry -w backend` 重新排入。
 - 信件說明收到通知的原因（追蹤的類別或來源），並附活動頁、原始公告與行事曆頁（取消追蹤、關閉通知）的連結；網站位址由 `PUBLIC_BASE_URL` 決定。
 - 寄信使用 SMTP（`nodemailer`），設定見 `backend/.env.example` 的 `SMTP_*` 與 `MAIL_FROM`。**沒有設定 `SMTP_HOST` 時不會真的寄信**，只把信件內容印在後端主控台。
@@ -213,15 +217,19 @@ npm run sources:seed-ntou -w backend -- 01357107
 
 - `category_subscriptions`（migration 7）：追蹤的類別。
 - `event_notification_dispatches`、`event_notifications`（migration 8）：通知派送與寄送紀錄，同一活動對同一使用者只寄一次。
+- migration 23（#108）：`event_interactions`（行為紀錄）、`event_notifications.delivery` 與 `reasons`、`user_calendar_settings` 的推播頻率欄位。
 - migration 14：`source_follows`（追蹤的來源）、`calendar_event_marks`（對單一活動的 `added`／`hidden` 標記）、`user_calendar_settings`（同步網址 token 與 Email 通知開關，沒有資料列時視為通知開啟）。同時移除 US-09 的多個個人行事曆與標籤條件（`personal_calendars` 等三張表），舊的個人行事曆同步網址隨之失效。
 
 ## 活動搜尋、LLM 整理與個人化推薦（US-01、#69、#88）
 
 - `GET /api/events?q=&category=&topic=&audience=&scope=&page=&page_size=`（未登入可用）：回傳 `{ items, page, pageSize, total, categories, topics, audiences, personal }`；`GET /api/events/taxonomy` 只回傳三份分類選項。
   - `category` 是資訊類別、`topic` 是內容領域、`audience` 是資訊受眾，代碼見 [`docs/event-schema.md`](docs/event-schema.md)；每筆活動附 `topics`、`audiences`（代碼與顯示名稱）與 `summary`。
-  - 已登入、開啟個人化且推得出系所或年級的使用者，預設只列出跟他相關的活動並依相關度排序；`scope=all` 切回全部。`personal` 為 `{ available, active }`。
+  - 已登入、開啟個人化，且有系所、年級、偏好領域或行為紀錄其中一項的使用者，預設只列出跟他相關的活動並依相關度排序；`scope=all` 切回全部。`personal` 為 `{ available, active }`。
 - LLM 整理公告：設定 `LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`（見 `backend/.env.example`）後，擷取排程會先請 LLM 判斷是否為活動、擷取欄位、分類並寫摘要；沒設定時只用規則。回填既有公告：`npm run events:reprocess -w backend`。
 - 個人化：第一次以 CAS 登入時由學號推系所與入學學年，目前只支援資工系學士班（學號 `0yy57xxx`）；其他學號維持非個人化，使用者可在帳號頁自行設定或關閉。相關度規則見 `backend/src/modules/events/events.relevance.ts`。
+- 行為偏好（#108）：開啟個人化的使用者，點進活動頁（同一活動一天只算一次）、加入或隱藏行事曆、點報名或原始公告連結、評分、按讚與留言會寫入 `event_interactions`，依時間衰減（半衰期 21 天）算成領域、類別與來源的偏好，在相關度加上 -3～+4 分。權重與上下限在 `backend/src/modules/events/events.behavior.ts` 的 `BEHAVIOR_SETTINGS`。
+  - `POST /api/events/:eventId/interactions`（需登入）：body `{ "kind": "outbound_click" }`，前端點報名或原始公告連結時呼叫，回 `204`；其他行為由對應的 API 自動記錄。
+  - `DELETE /api/auth/me/interactions`（需登入）：清除自己的行為紀錄，回傳 `{ cleared }`。關閉個人化後不再記錄；明細保留 90 天，由通知排程刪除過期資料。
 - 偏好領域（#98）：`POST /api/auth/me/interests/suggest`（需登入），body 為 `{ "description": string }`（1–200 字），回傳 `{ topics }`，只含清單內的領域，不會改使用者設定；每人每 10 分鐘 5 次，超過回 `429`，沒有設定 LLM 或呼叫失敗回 `503`（前端改成手動勾選）。使用者確認後以 `PATCH /api/auth/me` 的 `interestDescription`、`interestTopics` 儲存，空字串與空陣列代表清空；偏好領域每符合一個活動領域加 2 分（最多 4 分）。
 
 ## 活動留言（US-10、#79）

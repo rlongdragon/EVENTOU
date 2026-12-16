@@ -25,11 +25,22 @@ export interface TopicFollow {
   subscribed: boolean;
 }
 
+/** #108 推播頻率（台北時間的小時） */
+export interface PushSettings {
+  /** 每天最多幾封即時信；0 表示一律併入每日摘要 */
+  dailyLimit: number;
+  digestHour: number;
+  /** 勿擾時段，結束不含；開始與結束相同表示沒有勿擾 */
+  quietStart: number;
+  quietEnd: number;
+}
+
 export interface FollowState {
   categories: CategoryFollow[];
   topics: TopicFollow[];
   sources: SourceFollow[];
   emailNotifications: boolean;
+  push: PushSettings;
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<FollowState> {
@@ -68,6 +79,18 @@ export function setTopicFollowed(topic: string, followed: boolean): Promise<Foll
 export function setSourceFollowed(sourceId: number, followed: boolean): Promise<FollowState> {
   return request(`/api/subscriptions/sources/${sourceId}`, {
     method: followed ? 'PUT' : 'DELETE',
+  });
+}
+
+export function updatePushSettings(settings: PushSettings): Promise<FollowState> {
+  return request('/api/subscriptions/settings', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      pushDailyLimit: settings.dailyLimit,
+      digestHour: settings.digestHour,
+      quietStart: settings.quietStart,
+      quietEnd: settings.quietEnd,
+    }),
   });
 }
 

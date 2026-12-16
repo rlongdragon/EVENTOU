@@ -98,6 +98,14 @@ export async function updateProfile(input: ProfileInput): Promise<User> {
 }
 
 /** #98 依自我描述請 AI 建議偏好領域；AI 無法使用時回傳 null，改由使用者手動勾選 */
+/** #108 清除自己的行為紀錄，回傳刪除的筆數 */
+export async function clearInteractions(): Promise<number> {
+  const { cleared } = await request<{ cleared: number }>('/api/auth/me/interactions', {
+    method: 'DELETE',
+  });
+  return cleared;
+}
+
 export async function suggestInterests(description: string): Promise<string[] | null> {
   try {
     const { topics } = await request<{ topics: string[] }>('/api/auth/me/interests/suggest', {

@@ -651,4 +651,42 @@ export const migrations: Migration[] = [
       CREATE INDEX user_sanctions_user ON user_sanctions (user_id, kind, created_at);
     `,
   },
+  {
+    id: 23,
+    name: 'add_event_interactions_and_push_settings',
+    // #108 個人化推播：
+    // - event_interactions：使用者的行為明細（點進活動頁、加入／隱藏行事曆、點外部連結、評分、按讚、留言），
+    //   用來計算行為偏好；保留 90 天，由通知排程刪除過期資料。value 只有 rating 使用（1–5）。
+    // - event_notifications.delivery：immediate 即時寄送、digest 併入每日摘要；reasons 為推薦原因（JSON 陣列）。
+    // - user_calendar_settings：每日即時信上限、摘要時間與勿擾時段（台北時間的小時）。
+    up: `
+      CREATE TABLE event_interactions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        event_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN (
+          'view', 'calendar_add', 'calendar_hide', 'outbound_click', 'rating', 'like', 'comment'
+        )),
+        value INTEGER,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX event_interactions_user ON event_interactions (user_id, created_at);
+      CREATE INDEX event_interactions_created ON event_interactions (created_at);
+
+      ALTER TABLE event_notifications ADD COLUMN delivery TEXT NOT NULL DEFAULT 'immediate'
+        CHECK (delivery IN ('immediate', 'digest'));
+      ALTER TABLE event_notifications ADD COLUMN reasons TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(reasons) AND json_type(reasons) = 'array');
+
+      ALTER TABLE user_calendar_settings ADD COLUMN push_daily_limit INTEGER NOT NULL DEFAULT 3
+        CHECK (push_daily_limit BETWEEN 0 AND 20);
+      ALTER TABLE user_calendar_settings ADD COLUMN digest_hour INTEGER NOT NULL DEFAULT 8
+        CHECK (digest_hour BETWEEN 0 AND 23);
+      ALTER TABLE user_calendar_settings ADD COLUMN quiet_start INTEGER NOT NULL DEFAULT 22
+        CHECK (quiet_start BETWEEN 0 AND 23);
+      ALTER TABLE user_calendar_settings ADD COLUMN quiet_end INTEGER NOT NULL DEFAULT 8
+        CHECK (quiet_end BETWEEN 0 AND 23);
+    `,
+  },
 ];

@@ -90,6 +90,8 @@ export function buildNewEventEmail(
   event: NotificationEvent,
   baseUrl: string,
   reason: NotificationReason = { kind: 'category' },
+  /** #108 推薦原因，例如「你常看「資安」相關活動」；空陣列時不顯示 */
+  why: string[] = [],
 ): EmailMessage {
   const eventUrl = `${baseUrl}/events/${event.id}`;
   const subscriptionsUrl = `${baseUrl}/calendars`;
@@ -113,6 +115,7 @@ export function buildNewEventEmail(
     `地點：${location}`,
     `活動連結：${eventUrl}`,
     `原始公告：${event.originalUrl}`,
+    ...(why.length ? ['', `為什麼推薦給你：${why.join('、')}`] : []),
     '',
     `${unsubscribe}：${subscriptionsUrl}`,
   ].join('\n');
@@ -127,12 +130,75 @@ export function buildNewEventEmail(
     `<li>活動連結：<a href="${escapeHtml(eventUrl)}">${escapeHtml(eventUrl)}</a></li>`,
     `<li>原始公告：<a href="${escapeHtml(event.originalUrl)}">${escapeHtml(event.originalUrl)}</a></li>`,
     '</ul>',
+    ...(why.length ? [`<p>為什麼推薦給你：${escapeHtml(why.join('、'))}</p>`] : []),
     `<p style="color:#57606a;font-size:0.875em">${escapeHtml(unsubscribe)}：<a href="${escapeHtml(subscriptionsUrl)}">${escapeHtml(subscriptionsUrl)}</a></p>`,
   ].join('\n');
 
   return {
     to: recipient.email,
     subject: `【EVENTOU】${event.categoryLabel}新活動：${event.title}`,
+    text,
+    html,
+  };
+}
+
+/** 每日摘要中的一則活動與推薦原因 */
+export interface DigestItem {
+  event: NotificationEvent;
+  why: string[];
+}
+
+/**
+ * #108 每日摘要：把當天併入摘要的通知（分數較低、超過每日即時信上限或落在勿擾時段）合成一封信。
+ * 依活動開始時間排序。
+ */
+export function buildDigestEmail(
+  recipient: { email: string; displayName: string },
+  items: DigestItem[],
+  baseUrl: string,
+): EmailMessage {
+  const settingsUrl = `${baseUrl}/account`;
+  const sorted = [...items].sort((a, b) => a.event.startTime.localeCompare(b.event.startTime));
+  const footer =
+    '這些是你追蹤的類別、領域或來源的新活動。想調整每日上限、摘要時間或勿擾時段，請到帳號頁';
+  const text = [
+    `${recipient.displayName} 你好，`,
+    '',
+    `今天有 ${sorted.length} 個你追蹤的新活動：`,
+    ...sorted.flatMap(({ event, why }, index) => [
+      '',
+      `${index + 1}. ${event.title}（${event.categoryLabel}）`,
+      `   時間：${formatEventTime(event)}`,
+      `   地點：${event.location ?? '未提供'}`,
+      `   活動連結：${baseUrl}/events/${event.id}`,
+      ...(why.length ? [`   為什麼推薦給你：${why.join('、')}`] : []),
+    ]),
+    '',
+    `${footer}：${settingsUrl}`,
+  ].join('\n');
+  const html = [
+    `<p>${escapeHtml(recipient.displayName)} 你好，</p>`,
+    `<p>今天有 ${sorted.length} 個你追蹤的新活動：</p>`,
+    '<ol>',
+    ...sorted.map(({ event, why }) => {
+      const url = `${baseUrl}/events/${event.id}`;
+      return [
+        '<li>',
+        `<a href="${escapeHtml(url)}"><strong>${escapeHtml(event.title)}</strong></a>（${escapeHtml(event.categoryLabel)}）<br>`,
+        `時間：${escapeHtml(formatEventTime(event))}<br>`,
+        `地點：${escapeHtml(event.location ?? '未提供')}`,
+        ...(why.length
+          ? [`<br><span style="color:#57606a">為什麼推薦給你：${escapeHtml(why.join('、'))}</span>`]
+          : []),
+        '</li>',
+      ].join('');
+    }),
+    '</ol>',
+    `<p style="color:#57606a;font-size:0.875em">${escapeHtml(footer)}：<a href="${escapeHtml(settingsUrl)}">${escapeHtml(settingsUrl)}</a></p>`,
+  ].join('\n');
+  return {
+    to: recipient.email,
+    subject: `【EVENTOU】今日活動摘要：${sorted.length} 個新活動`,
     text,
     html,
   };

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { EventCalendarSection } from '../calendars/EventCalendarSection';
 import type { EventDetail } from './api';
-import { fetchEvent } from './api';
+import { fetchEvent, recordOutboundClick } from './api';
+import { useAuth } from '../auth/AuthContext';
 import { DEFAULT_PHOTOS } from './defaultPhotos';
 import { pickEventImages } from './eventImage';
 import { EventLocationMap } from './EventLocationMap';
@@ -20,6 +21,7 @@ type LoadState =
 
 export function EventDetailPage() {
   const { eventId = '' } = useParams();
+  const { user } = useAuth();
   // 記錄是哪個 eventId 的結果，切換活動時直接視為載入中
   const [result, setResult] = useState<{ eventId: string; state: LoadState } | null>(null);
 
@@ -56,6 +58,10 @@ export function EventDetailPage() {
   const { event } = state;
   // 主圖：活動有自己的圖就用原圖，沒有就依 id 固定挑一張預設圖
   const [photo] = pickEventImages([event], DEFAULT_PHOTOS);
+  // #108 登入的使用者點報名或原始公告連結時記為行為；訪客不記錄
+  const trackOutbound = () => {
+    if (user) recordOutboundClick(event.id);
+  };
 
   return (
     <>
@@ -101,7 +107,13 @@ export function EventDetailPage() {
           {event.description
             ? splitLinks(event.description).map((segment, index) =>
                 segment.type === 'link' ? (
-                  <a key={index} href={segment.href} target="_blank" rel="noopener noreferrer">
+                  <a
+                    key={index}
+                    href={segment.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={trackOutbound}
+                  >
                     {segment.text}
                   </a>
                 ) : (
@@ -119,7 +131,12 @@ export function EventDetailPage() {
           <ul>
             {event.sources.map((source) => (
               <li key={source.originalUrl}>
-                <a href={source.originalUrl} target="_blank" rel="noreferrer">
+                <a
+                  href={source.originalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={trackOutbound}
+                >
                   {source.sourceName}的原始公告
                 </a>
               </li>
@@ -127,7 +144,7 @@ export function EventDetailPage() {
           </ul>
         ) : (
           <p>
-            <a href={event.originalUrl} target="_blank" rel="noreferrer">
+            <a href={event.originalUrl} target="_blank" rel="noreferrer" onClick={trackOutbound}>
               查看原始公告
             </a>
           </p>

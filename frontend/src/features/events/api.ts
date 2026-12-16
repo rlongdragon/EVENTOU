@@ -37,6 +37,19 @@ export interface EventSourceLink {
   originalUrl: string;
 }
 
+/**
+ * #108 使用者點了報名或原始公告連結：記為行為，讓推薦學到偏好。
+ * 以 keepalive 送出，連結在新分頁開啟也不會中斷；失敗不影響開啟連結。
+ */
+export function recordOutboundClick(eventId: number): void {
+  void fetch(`/api/events/${eventId}/interactions`, {
+    method: 'POST',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'outbound_click' }),
+  }).catch(() => undefined);
+}
+
 /** 取得單一活動（US-02），活動不存在時回傳 null。 */
 export async function fetchEvent(
   eventId: string,
