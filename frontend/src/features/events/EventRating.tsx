@@ -98,7 +98,9 @@ export function EventRating({ eventId }: { eventId: string }) {
             )}
           </p>
 
-          {user ? (
+          {user?.suspension ? (
+            <p>你的帳號停權中，無法評分。</p>
+          ) : user ? (
             <div>
               <span id="event-rating-label">
                 {state.rating.myScore === null

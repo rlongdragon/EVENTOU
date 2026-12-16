@@ -161,7 +161,9 @@ export function EventComments({ eventId }: { eventId: string }) {
         </label>
       </div>
 
-      {authLoading ? null : user ? (
+      {authLoading ? null : user?.suspension ? (
+        <p className="comment-login">你的帳號停權中，無法留言、回覆與按讚。</p>
+      ) : user ? (
         <CommentComposer
           label={`以 ${user.displayName} 身分留言`}
           submitLabel="送出留言"

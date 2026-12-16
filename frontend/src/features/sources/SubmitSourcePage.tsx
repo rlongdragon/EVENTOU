@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../auth/api';
+import { useAuth } from '../auth/AuthContext';
 import {
   RISK_LEVEL_LABELS,
   SOURCE_TYPE_OPTIONS,
@@ -28,6 +29,8 @@ function statusLabel(source: Source): string {
 }
 
 export function SubmitSourcePage() {
+  const { user } = useAuth();
+  const suspended = Boolean(user?.suspension);
   const [sources, setSources] = useState<Source[]>([]);
   const [loadingSources, setLoadingSources] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -87,6 +90,8 @@ export function SubmitSourcePage() {
         知道學校、系所或社團有公開的活動公告嗎？提交給我們，管理員審核通過後，系統就會定期蒐集上面的活動。
       </p>
 
+      {suspended && <p role="status">你的帳號停權中，暫時無法提交來源。</p>}
+
       <form
         onSubmit={handleSubmit}
         style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxWidth: 480 }}
@@ -135,7 +140,7 @@ export function SubmitSourcePage() {
           </p>
         )}
 
-        <button type="submit" disabled={submitting}>
+        <button type="submit" disabled={submitting || suspended}>
           {submitting ? '提交中…' : '提交來源'}
         </button>
       </form>
