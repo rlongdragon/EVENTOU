@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { casLoginUrl, type Role } from '../features/auth/api';
 import { AdminBadge } from '../features/auth/AdminBadge';
 import { useAuth } from '../features/auth/AuthContext';
+import { SanctionBanner } from '../features/moderation/SanctionBanner';
 import { useTaipeiToday } from '../shared/taipeiToday';
 import logoMark from '../assets/logo/eventou-mark.svg';
 
@@ -14,6 +15,7 @@ const NAV_ITEMS: { to: string; label: string; role?: Role }[] = [
   { to: '/admin/sources', label: '來源管理', role: 'admin' },
   { to: '/admin/duplicates', label: '重複活動', role: 'admin' },
   { to: '/admin/comment-reports', label: '留言檢舉', role: 'admin' },
+  { to: '/admin/users', label: '使用者管理', role: 'admin' },
 ];
 
 const ROLE_LABELS: Record<Role, string> = { user: '一般使用者', admin: '管理員' };
@@ -81,6 +83,7 @@ export function Layout() {
           </span>
         </nav>
       </header>
+      <SanctionBanner />
       <main className="site-main">
         <Outlet />
       </main>
