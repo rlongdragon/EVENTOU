@@ -7171,6 +7171,130 @@ window.addEventListener('message', (e) => {
     setEvents(e.data.events.slice(0, 500));
 });
 
+// ---------- 我的位置 ----------
+// 外層地圖頁用 GPS 定位，只在使用者位於校園內時傳進來；這裡畫一個小紅人，腳下的箭頭指向面向。
+// 小紅人不被建物遮住（人在室內時也看得到），大小隨鏡頭距離縮放，遠看也不會變成一個點。
+const ME_RED = 0xe0312b;
+const meMat = (color, opacity = 1) =>
+  new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+const me = new THREE.Group();
+me.visible = false;
+me.renderOrder = 999;
+const meBody = new THREE.Group(); // 依鏡頭距離縮放的部分
+me.add(meBody);
+{
+  const red = meMat(ME_RED);
+  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.85, 12), red);
+  legs.position.y = 0.43;
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.27, 0.75, 14), red);
+  torso.position.y = 1.2;
+  const shoulders = new THREE.Mesh(
+    new THREE.SphereGeometry(0.3, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    red,
+  );
+  shoulders.position.y = 1.57;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12), red);
+  head.position.y = 1.98;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 32), meMat(0xffffff, 0.95));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.02;
+  // 箭頭（本地 +z 為前方），放在腳下往前
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 1.9);
+  shape.lineTo(0.55, 0.95);
+  shape.lineTo(0, 1.2);
+  shape.lineTo(-0.55, 0.95);
+  shape.closePath();
+  const arrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), red);
+  arrow.rotation.x = Math.PI / 2; // shape 的 +y 轉到 +z
+  arrow.position.y = 0.03;
+  arrow.name = 'arrow';
+  for (const [i, m] of [ring, arrow, legs, torso, shoulders, head].entries()) {
+    m.renderOrder = 999 + i;
+    m.userData.noMerge = true;
+    meBody.add(m);
+  }
+}
+const meAccuracy = new THREE.Mesh(new THREE.CircleGeometry(1, 48), meMat(ME_RED, 0.12));
+meAccuracy.rotation.x = -Math.PI / 2;
+meAccuracy.position.y = 0.05;
+meAccuracy.renderOrder = 998;
+me.add(meAccuracy);
+const meTag = document.createElement('div');
+meTag.className = 'me-tag';
+meTag.textContent = '你在這裡';
+const meLabel = new CSS2DObject(meTag);
+meLabel.visible = false;
+me.add(meLabel);
+scene.add(me);
+
+// 方位角（度，由正北順時針）→ 世界座標的水平方向
+function headingToWorld(deg) {
+  const r = (deg * Math.PI) / 180;
+  const [x, q] = cdiv([Math.sin(r), Math.cos(r)], GEO.a);
+  return new THREE.Vector2(x, -q).normalize();
+}
+let meState = null;
+function setMe(m) {
+  if (!m || !Number.isFinite(m.lat) || !Number.isFinite(m.lng)) {
+    meState = null;
+    me.visible = false;
+    meLabel.visible = false;
+    invalidate();
+    return;
+  }
+  const p = latLngToWorld(m.lat, m.lng);
+  meState = { p, heading: Number.isFinite(m.heading) ? m.heading : null };
+  me.position.set(p.x, 0, p.z);
+  const acc = Math.min(Math.max(Number(m.accuracy) || 0, 3), 200) / GEO_SCALE;
+  meAccuracy.scale.setScalar(acc);
+  const arrow = meBody.getObjectByName('arrow');
+  arrow.visible = meState.heading !== null;
+  if (meState.heading !== null) {
+    const d = headingToWorld(meState.heading);
+    meBody.rotation.y = Math.atan2(d.x, d.y); // 本地 +z 轉向 d
+  }
+  me.visible = true;
+  meLabel.visible = true;
+  invalidate();
+}
+// 每次繪製前依鏡頭距離調整小紅人大小：近看約真人 3 倍，遠看最多放大到 18 倍
+function updateMeScale() {
+  if (!me.visible) return;
+  const d = camera.position.distanceTo(me.position);
+  meBody.scale.setScalar(THREE.MathUtils.clamp(d / 28, 3, 18));
+  meLabel.position.y = meBody.scale.y * 2.4 + 1;
+}
+function focusMe() {
+  if (!meState) return;
+  const c = meState.p.clone();
+  const off = new THREE.Vector3().subVectors(camera.position, controls.target);
+  // 保持目前的觀看方向，拉到約 160 公尺的距離
+  off.setLength(Math.min(Math.max(off.length(), 120), 200));
+  if (off.y < 40) off.y = 60;
+  anim = {
+    t: 0,
+    fromPos: camera.position.clone(),
+    fromTgt: controls.target.clone(),
+    toPos: c.clone().add(off),
+    toTgt: c,
+  };
+  invalidate();
+}
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== window.parent) return;
+  if (e.data?.type === 'eventou:me') setMe(e.data.me);
+  if (e.data?.type === 'eventou:me-focus') focusMe();
+});
+if (window.parent !== window) document.body.classList.add('embedded');
+
 // ---------- 移軸鏡頭效果 ----------
 // 拉近時模仿移軸攝影：畫面中間一條清楚的帶狀區域，上下逐漸散焦，模糊處再帶一點色散，讓校園看起來像模型。
 // 遠景或切換動畫時不套用，直接畫，避免多花效能。
@@ -9109,6 +9233,7 @@ renderer.setAnimationLoop(() => {
     renderer.shadowMap.needsUpdate = true;
     shadowDirty = false;
   }
+  updateMeScale();
   renderView();
   labelRenderer.render(scene, camera);
 });
