@@ -3,7 +3,7 @@ import type { ReviewStatus } from './sourceTypes.js';
 
 // US-15 來源可信度／風險提示：規則式評估，每條規則命中時加上固定分數，
 // 依總分分成低／中／高三級。風險只是提示，不會改變審核狀態或啟用狀態。
-// 規則與門檻都定義在這裡，README 的「來源風險提示（US-15）」需同步更新。
+// 規則與門檻都定義在這裡，docs/api.md 的「來源風險提示（US-15）」需同步更新。
 
 export const RISK_LEVELS = ['low', 'medium', 'high'] as const;
 export type RiskLevel = (typeof RISK_LEVELS)[number];
