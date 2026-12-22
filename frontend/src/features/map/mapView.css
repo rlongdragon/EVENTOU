@@ -213,3 +213,73 @@
   font-size: 0.7rem;
   font-weight: 900;
 }
+
+/* ── 我的位置 ───────────────────────── */
+
+.map-user-icon {
+  background: none;
+  border: 0;
+}
+
+.map-user-dot {
+  position: absolute;
+  left: 13px;
+  top: 13px;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #e0312b;
+  box-shadow:
+    0 0 0 0 rgba(224, 49, 43, 0.5),
+    0 2px 6px rgba(28, 33, 31, 0.45);
+  animation: map-user-pulse 2s ease-out infinite;
+}
+
+/* 面向箭頭：以圖示中心為軸旋轉，尖端朝上（北）時角度為 0 */
+.map-user-arrow {
+  position: absolute;
+  inset: 0;
+}
+
+.map-user-arrow::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 14px solid #e0312b;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 1px 1px rgba(28, 33, 31, 0.4));
+}
+
+.map-user-accuracy {
+  fill: #e0312b;
+  fill-opacity: 0.12;
+  stroke: #e0312b;
+  stroke-opacity: 0.35;
+  stroke-width: 1;
+}
+
+@keyframes map-user-pulse {
+  70% {
+    box-shadow:
+      0 0 0 12px rgba(224, 49, 43, 0),
+      0 2px 6px rgba(28, 33, 31, 0.45);
+  }
+  100% {
+    box-shadow:
+      0 0 0 0 rgba(224, 49, 43, 0),
+      0 2px 6px rgba(28, 33, 31, 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-user-dot {
+    animation: none;
+  }
+}

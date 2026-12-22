@@ -384,3 +384,19 @@ button.ev-pin:focus-visible {
   color: var(--muted);
   font-size: 12px;
 }
+/* 我的位置 */
+.me-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e0312b;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(20, 40, 50, 0.3);
+  pointer-events: none;
+}
+/* 嵌在地圖頁時左下角是外層的「我的位置」「全螢幕」按鈕，提示往上移 */
+.embedded #hint {
+  bottom: 60px;
+}

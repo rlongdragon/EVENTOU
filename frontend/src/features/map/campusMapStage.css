@@ -44,3 +44,67 @@
     transition: none;
   }
 }
+
+/* 全螢幕：瀏覽器全螢幕時鋪滿螢幕；不支援時（iPhone Safari）改鋪滿視窗 */
+.campus-map-stage--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.campus-map-stage:fullscreen {
+  height: 100%;
+}
+
+/* 左下角工具：我的位置、全螢幕（右下角留給 3D 的資訊卡與平面地圖的版權標示） */
+.campus-map-tools {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+
+.campus-map-tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.campus-map-tool {
+  pointer-events: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.85rem;
+  box-shadow: 0 3px 10px rgba(28, 33, 31, 0.15);
+  cursor: pointer;
+}
+
+.campus-map-tool[aria-pressed='true'] {
+  border-color: #e0312b;
+  color: #b3221d;
+}
+
+.campus-map-toast {
+  max-width: 22rem;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(28, 33, 31, 0.82);
+  color: #fff;
+  font-size: 0.8rem;
+}

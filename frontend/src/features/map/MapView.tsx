@@ -5,6 +5,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.css';
 import 'leaflet.markercluster';
 import { categoryClassName, categoryGlyph } from '../../shared/eventCategories';
 import { addBasemap } from './basemap';
+import type { UserLocation } from './useUserLocation';
 import './mapView.css';
 
 export interface MapMarker {
@@ -28,6 +29,8 @@ interface MapViewProps {
   emptyCenter?: { latitude: number; longitude: number };
   /** 地圖建立後回傳 Leaflet 實例、移除時回傳 null；給立體／平面切換對齊畫面用 */
   onReady?: (map: L.Map | null) => void;
+  /** 使用者在校園內的位置（我的位置）；null 時不顯示 */
+  userLocation?: UserLocation | null;
 }
 
 const DEFAULT_ZOOM = 16;
@@ -43,6 +46,20 @@ function createPinIcon(marker: MapMarker): L.DivIcon {
   });
 }
 
+/** 我的位置標記；heading 為 null 時不畫箭頭。角度為數字，不含使用者輸入。 */
+function createUserIcon(heading: number | null): L.DivIcon {
+  const arrow =
+    heading === null
+      ? ''
+      : `<span class="map-user-arrow" style="transform: rotate(${Math.round(heading)}deg)"></span>`;
+  return L.divIcon({
+    className: 'map-user-icon',
+    html: `${arrow}<span class="map-user-dot"></span>`,
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+  });
+}
+
 function createClusterIcon(cluster: L.MarkerCluster): L.DivIcon {
   const count = cluster.getChildCount();
   const size = count >= 50 ? 52 : count >= 10 ? 46 : 40;
@@ -54,7 +71,13 @@ function createClusterIcon(cluster: L.MarkerCluster): L.DivIcon {
 }
 
 /** US-03 與 US-04 共用的 Leaflet 地圖，支援多筆標記與聚合。 */
-export function MapView({ markers, ariaLabel, emptyCenter, onReady }: MapViewProps) {
+export function MapView({
+  markers,
+  ariaLabel,
+  emptyCenter,
+  onReady,
+  userLocation = null,
+}: MapViewProps) {
   const mapId = useId();
   const mapRef = useRef<L.Map | null>(null);
   const clusterRef = useRef<L.MarkerClusterGroup | null>(null);
@@ -154,6 +177,46 @@ export function MapView({ markers, ariaLabel, emptyCenter, onReady }: MapViewPro
       }
     }
   }, [markers, emptyCenter]);
+
+  // 我的位置：紅色圓點＋面向箭頭，外圈淡紅為 GPS 精確度
+  const userLayerRef = useRef<{ marker: L.Marker; circle: L.Circle } | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!userLocation) {
+      userLayerRef.current?.marker.remove();
+      userLayerRef.current?.circle.remove();
+      userLayerRef.current = null;
+      return;
+    }
+    const latLng: L.LatLngTuple = [userLocation.latitude, userLocation.longitude];
+    const icon = createUserIcon(userLocation.heading);
+    const layer = userLayerRef.current;
+    if (layer) {
+      layer.marker.setLatLng(latLng).setIcon(icon);
+      layer.circle.setLatLng(latLng).setRadius(userLocation.accuracy);
+    } else {
+      userLayerRef.current = {
+        circle: L.circle(latLng, {
+          radius: userLocation.accuracy,
+          className: 'map-user-accuracy',
+          interactive: false,
+        }).addTo(map),
+        marker: L.marker(latLng, {
+          icon,
+          title: '你的位置',
+          keyboard: false,
+          zIndexOffset: 1000,
+        }).addTo(map),
+      };
+    }
+  }, [userLocation]);
+  useEffect(
+    () => () => {
+      userLayerRef.current = null;
+    },
+    [mapId],
+  );
 
   return <div id={mapId} className="map-view" role="application" aria-label={ariaLabel} />;
 }

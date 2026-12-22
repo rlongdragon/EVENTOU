@@ -3,6 +3,7 @@ import type L from 'leaflet';
 import { Campus3DView } from './Campus3DView';
 import { MapView, type MapMarker } from './MapView';
 import { categoryGlyph } from '../../shared/eventCategories';
+import { useUserLocation, userLocationMessage } from './useUserLocation';
 import './campusMapStage.css';
 
 import type { MapMode } from './MapModeToggle';
@@ -188,16 +189,157 @@ export function CampusMapStage({
     leafletRef.current = map;
   }, []);
 
+  // ---------- 我的位置 ----------
+  const { status: locStatus, location: userLocation, start, stop } = useUserLocation();
+  const locating = locStatus === 'locating' || locStatus === 'on' || locStatus === 'outside';
+  // 第一次取得校內位置時把鏡頭移過去；之後再按一次「我的位置」也會移過去
+  const [focusRequest, setFocusRequest] = useState(0);
+  const focusedRequestRef = useRef(0);
+
+  useEffect(() => {
+    const win = iframeRef.current?.contentWindow as (Window & { __ready?: boolean }) | null;
+    if (!win?.__ready) return;
+    win.postMessage(
+      {
+        type: 'eventou:me',
+        me: userLocation && {
+          lat: userLocation.latitude,
+          lng: userLocation.longitude,
+          accuracy: userLocation.accuracy,
+          heading: userLocation.heading,
+        },
+      },
+      location.origin,
+    );
+  }, [userLocation, frameLoads]);
+
+  useEffect(() => {
+    if (!userLocation || focusRequest === focusedRequestRef.current) return;
+    focusedRequestRef.current = focusRequest;
+    if (shownRef.current === '3d') {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'eventou:me-focus' }, location.origin);
+    } else {
+      leafletRef.current?.setView([userLocation.latitude, userLocation.longitude], 18);
+    }
+  }, [userLocation, focusRequest]);
+
+  const onLocateClick = () => {
+    if (locStatus === 'on') {
+      setFocusRequest((n) => n + 1);
+      return;
+    }
+    if (locating) {
+      stop();
+      return;
+    }
+    start();
+    setFocusRequest((n) => n + 1);
+  };
+
+  // ---------- 全螢幕 ----------
+  // 優先用瀏覽器全螢幕；iPhone Safari 不支援元素全螢幕，改用鋪滿視窗的樣式
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState<'off' | 'native' | 'fallback'>('off');
+
+  useEffect(() => {
+    const onChange = () => {
+      setFullscreen((cur) => {
+        if (document.fullscreenElement === stageRef.current) return 'native';
+        return cur === 'native' ? 'off' : cur;
+      });
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (fullscreen !== 'fallback') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreen('off');
+    };
+    document.addEventListener('keydown', onKey);
+    const { overflow } = document.body.style;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [fullscreen]);
+
+  // 尺寸變了，平面地圖要重新量測
+  useEffect(() => {
+    const timer = setTimeout(() => leafletRef.current?.invalidateSize(), 50);
+    return () => clearTimeout(timer);
+  }, [fullscreen]);
+
+  const toggleFullscreen = () => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (fullscreen === 'native') {
+      void document.exitFullscreen();
+      return;
+    }
+    if (fullscreen === 'fallback') {
+      setFullscreen('off');
+      return;
+    }
+    if (document.fullscreenEnabled && stage.requestFullscreen) {
+      stage.requestFullscreen().catch(() => setFullscreen('fallback'));
+    } else {
+      setFullscreen('fallback');
+    }
+  };
+
+  const locMessage = userLocationMessage(locStatus);
+  const stageClass = [
+    'campus-map-stage',
+    compact && 'campus-map-stage--compact',
+    fullscreen !== 'off' && 'campus-map-stage--fullscreen',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <div
-      className={compact ? 'campus-map-stage campus-map-stage--compact' : 'campus-map-stage'}
+      ref={stageRef}
+      className={stageClass}
       style={{ '--fade-ms': `${FADE_MS}ms` } as React.CSSProperties}
     >
       <div className="campus-map-layer" data-active={shown === '3d'} inert={shown !== '3d'}>
         {mount3d && <Campus3DView title={title3d} src={src3d} iframeRef={iframeRef} />}
       </div>
       <div className="campus-map-layer" data-active={shown === '2d'} inert={shown !== '2d'}>
-        {map2d && <MapView {...map2d} onReady={onMapReady} />}
+        {map2d && <MapView {...map2d} onReady={onMapReady} userLocation={userLocation} />}
+      </div>
+      <div className="campus-map-tools">
+        {locMessage && (
+          <p className="campus-map-toast" role="status">
+            {locMessage}
+          </p>
+        )}
+        <div className="campus-map-tool-row">
+          <button
+            type="button"
+            className="campus-map-tool"
+            aria-pressed={locating}
+            onClick={onLocateClick}
+          >
+            {locStatus === 'on' ? '移到我的位置' : locating ? '停止定位' : '我的位置'}
+          </button>
+          {locStatus === 'on' && (
+            <button type="button" className="campus-map-tool" onClick={stop}>
+              停止定位
+            </button>
+          )}
+          <button
+            type="button"
+            className="campus-map-tool"
+            aria-pressed={fullscreen !== 'off'}
+            onClick={toggleFullscreen}
+          >
+            {fullscreen !== 'off' ? '結束全螢幕' : '全螢幕'}
+          </button>
+        </div>
       </div>
     </div>
   );
