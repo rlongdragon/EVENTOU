@@ -1,6 +1,6 @@
 # EVENTOU
 
-<img width="1448" height="1086" alt="EVENTOU 首頁" src="https://github.com/user-attachments/assets/cb3dfb6d-dc99-482d-8710-bd92948942fe" />
+<img alt="EVENTOU 海洋大學事件整合系統" src="docs/images/cover.webp" />
 
 **海大的校園活動，在這裡一次看完。** EVENTOU 自動蒐集學校首頁與各處室、系所的活動公告，整理成統一格式，讓你搜尋、在 3D 校園地圖上找地點、同步到自己的行事曆，有感興趣的新活動就寄信通知你。
 
