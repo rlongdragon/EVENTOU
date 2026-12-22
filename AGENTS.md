@@ -49,7 +49,7 @@ eslint.config.js        # 前後端共用的 ESLint flat config
 - `backend/` 負責 API、資料存取與背景擷取排程，所有 API 都掛在 `/api` 底下。
 - 資料庫為 SQLite（Node 內建 `node:sqlite`），連線與 migration 在 `backend/src/db/`；要變更 schema 請在 `db/migrations/index.ts` 新增一筆 migration，不要修改已存在的。
 - 帳號與權限：登入只走海大 CAS（#90），不保存密碼，`users.student_id` 是 CAS 回傳的學號，屬個人資料，不要放進網址、紀錄檔或公開欄位；`npm run dev` 時登入頁是模擬登入（`backend/.env.development` 開啟），測試用 `createTestUser()`。角色統一定義在 `backend/src/modules/auth/roles.ts`；需登入的 API 掛 `requireAuth`、管理員 API 掛 `requireRole('admin')`，前端頁面用 `<RequireAuth>` 包起來（只是體驗，權限以後端為準）。
-- 新功能放進對應的 `features/<模組>/` 與 `modules/<模組>/`；各模組對應的 User Story 與負責人見 `README.md` 與 `docs/user-story-分工.md`。
+- 新功能放進對應的 `features/<模組>/` 與 `modules/<模組>/`；各功能的 API 見 `docs/api.md`，對應的 User Story 與負責人見 `docs/user-story-分工.md`。
 
 ## 常用指令
 
@@ -84,7 +84,7 @@ eslint.config.js        # 前後端共用的 ESLint flat config
 - **格式**：Prettier（單引號、分號、trailing comma、行寬 100）；`.editorconfig` 規定 2 空格縮排、LF 換行、UTF-8。不要手動調整格式，執行 `npm run format`。
 - **ESLint**：根目錄的 `eslint.config.js` 為前後端共用設定；不要在子目錄另建設定，也不要用 `eslint-disable` 迴避錯誤。
 - **尚未實作的功能**：後端入口以 `notImplemented('#issue')` 回傳 501，前端頁面以 `TodoPlaceholder` 佔位，程式中以 `TODO(#issue編號)` 標記。實作時把佔位換成真正的內容並移除該 TODO；可用 `git grep -n "TODO(#20)"` 找出某個 issue 的入口。
-- API 路徑有變動時，同步更新前端呼叫與 `README.md`。
+- API 路徑有變動時，同步更新前端呼叫與 `docs/api.md`。
 - 註解與文件使用繁體中文，識別字使用英文。
 
 ## Git 流程
